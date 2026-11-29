@@ -266,7 +266,10 @@ def main(argv: list[str] | None = None) -> int:
 
 def shown(path: Path) -> str:
     """Short path for messages: relative when it is under the current folder."""
-    rel = os.path.relpath(path)
+    try:
+        rel = os.path.relpath(path)
+    except ValueError:  # Windows: path on a different drive than the current folder
+        return str(path)
     return str(path) if rel.startswith("..") else rel
 
 
