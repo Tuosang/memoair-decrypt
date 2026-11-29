@@ -12,6 +12,10 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
+<br>
+
+<img src="assets/diagram.png" alt="How memoair-decrypt works: your password → PBKDF2 → AES-256-GCM → .memo, and .memo → decrypt → db/*.jsonl → Obsidian vault" width="900">
+
 </div>
 
 ---
@@ -28,8 +32,16 @@ Python and work on their own.
 > You need **your own backup password** — the one you set in the app when exporting.
 > This is not a password cracker; AES-256-GCM cannot be brute-forced.
 
+**How the backup is protected, in plain words:** when you export, the app stretches your
+password through PBKDF2 **150,000 times** into a 256-bit key, then encrypts your data in
+chunks with **AES-256-GCM** — the same authenticated encryption that secures HTTPS. Every
+chunk carries a tamper-proof tag, so a wrong password fails cleanly instead of leaking
+anything. With the password, that whole process is reversible — which is exactly what this
+tool does. See [How It Works](#how-it-works) for the byte-level format.
+
 ## Table of Contents
 
+- [First Time? Start Here](#first-time-start-here)
 - [Features](#features)
 - [Install](#install)
 - [Quick Start](#quick-start)
@@ -41,6 +53,41 @@ Python and work on their own.
 - [Security & Privacy](#security--privacy)
 - [Contributing](#contributing)
 - [License](#license)
+
+## First Time? Start Here
+
+New here with a `.memo` file in hand? Three steps, all local.
+
+**1 · Get a backup onto your computer.**
+Inside the 极米记得 app, create/export a backup. The app asks you to **set a password** —
+remember it, you'll need it below. Then get the resulting `MemoBackup-*.memo` file onto
+your computer (iCloud Drive, AirDrop, a cable — whatever you use).
+
+**2 · Decrypt it.**
+Open a terminal in this folder and run:
+
+```bash
+pip install cryptography        # one-time
+
+MEMO_PW='the-password-you-set' python3 scripts/memo_decrypt.py /path/to/Backup.memo full out.zip
+unzip -o out.zip -d backup/
+```
+
+Your raw data is now in `backup/db/*.jsonl` (plus images and prefs). Done — you own your
+data again.
+
+**3 · (Optional) Read it as nice notes.**
+
+```bash
+python3 scripts/build_vault.py backup/ "Memo Vault/"
+```
+
+Open the `Memo Vault/` folder in [Obsidian](https://obsidian.md) and browse your meetings,
+transcripts, memories and todos as linked Markdown.
+
+> [!TIP]
+> Not sure the password is right? Run the fast check first — it only decrypts one chunk:
+> `MEMO_PW='...' python3 scripts/memo_decrypt.py Backup.memo verify`
 
 ## Features
 

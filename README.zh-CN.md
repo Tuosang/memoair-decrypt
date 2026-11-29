@@ -12,6 +12,10 @@
 
 [English](README.md) · **简体中文**
 
+<br>
+
+<img src="assets/diagram.png" alt="memoair-decrypt 工作原理：密码 → PBKDF2 → AES-256-GCM → .memo，以及 .memo → 解密 → db/*.jsonl → Obsidian 知识库" width="900">
+
 </div>
 
 ---
@@ -27,8 +31,14 @@
 > 需要你**自己的备份密码**——也就是在 App 里导出备份时设置的那个。
 > 本工具不破解密码，AES-256-GCM 无法暴力破解。
 
+**用大白话讲它是怎么加密的：** 导出时，App 把你的密码用 PBKDF2 **拉伸 15 万次**得到一把
+256 位密钥，再用 **AES-256-GCM** 分块加密你的数据——和 HTTPS 用的是同一套带认证的加密。
+每个分块都带防篡改标签，所以密码错误会直接失败，不会泄露任何内容。有了密码，整个过程是
+可逆的——这正是本工具做的事。字节级格式见 [原理](#原理)。
+
 ## 目录
 
+- [新手从这里开始](#新手从这里开始)
 - [功能特性](#功能特性)
 - [安装](#安装)
 - [快速开始](#快速开始)
@@ -40,6 +50,39 @@
 - [安全与隐私](#安全与隐私)
 - [贡献](#贡献)
 - [许可协议](#许可协议)
+
+## 新手从这里开始
+
+第一次用、手里有个 `.memo` 文件?三步,全程本地。
+
+**1 · 把备份弄到电脑上。**
+在极米记得 App 里导出一个备份。App 会让你**设置一个密码**——记住它,下面要用。然后把生成的
+`MemoBackup-*.memo` 文件弄到电脑上(iCloud 云盘、隔空投送、数据线,怎么方便怎么来)。
+
+**2 · 解密。**
+在本文件夹里打开终端,运行:
+
+```bash
+pip install cryptography        # 只需一次
+
+MEMO_PW='你刚设置的密码' python3 scripts/memo_decrypt.py /path/to/备份.memo full out.zip
+unzip -o out.zip -d backup/
+```
+
+你的原始数据现在就在 `backup/db/*.jsonl`(外加图片和偏好设置)。搞定——数据重新归你自己。
+
+**3 ·(可选)整理成好看的笔记。**
+
+```bash
+python3 scripts/build_vault.py backup/ "极米记得知识库/"
+```
+
+用 [Obsidian](https://obsidian.md) 打开 `极米记得知识库/` 文件夹,就能以互相链接的 Markdown
+浏览你的会议、逐字稿、记忆和待办。
+
+> [!TIP]
+> 不确定密码对不对?先跑快速校验,它只解密一个分块:
+> `MEMO_PW='...' python3 scripts/memo_decrypt.py 备份.memo verify`
 
 ## 功能特性
 
