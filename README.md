@@ -1,152 +1,185 @@
-# memoair-decrypt
+<div align="center">
 
-Decrypt **极米记得 / Memo AI** (`com.memomind.ai.mnemosyne`) encrypted backup files
-(`*.memo`, magic `MEMOAIR1`) locally, and optionally rebuild them as a readable
-**Obsidian** vault of Markdown notes.
+# 🔓 memoair-decrypt
 
-Packaged as a [Claude](https://claude.com/claude-code) **Skill** (`SKILL.md`), but the
-two scripts work standalone — it's just Python.
+**Decrypt 极米记得 / Memo AI (`MEMOAIR1`) backups locally — then turn them into an Obsidian vault.**
 
-> ⚠️ You need **your own backup password** — the one you set in the app when exporting.
-> There is no password cracking here; AES-256-GCM is not brute-forceable.
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/)
+[![Claude Skill](https://img.shields.io/badge/Claude-Skill-8A2BE2.svg)](SKILL.md)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/Tuosang/memoair-decrypt/pulls)
+[![Stars](https://img.shields.io/github/stars/Tuosang/memoair-decrypt?style=social)](https://github.com/Tuosang/memoair-decrypt/stargazers)
 
-[中文说明见下方 ↓](#中文说明)
+**English** · [简体中文](README.zh-CN.md)
+
+</div>
 
 ---
 
-## Why
+极米记得 (Memo AI) only lets you *restore* a `.memo` backup back into the app. This tool
+decrypts the backup **entirely on your own machine** and turns your data — meetings,
+transcripts, memories, todos, wishes — into plain files you own, optionally as a
+cross-linked **Obsidian** vault.
 
-极米记得 only lets you *restore* a `.memo` backup back into the app. If you want to
-read, archive, or migrate your own data — meetings, transcripts, memories, todos — this
-decrypts the backup and turns it into plain files you own.
+Ships as a [Claude](https://claude.com/claude-code) **Skill**, but the scripts are plain
+Python and work on their own.
+
+> [!IMPORTANT]
+> You need **your own backup password** — the one you set in the app when exporting.
+> This is not a password cracker; AES-256-GCM cannot be brute-forced.
+
+## Table of Contents
+
+- [Features](#features)
+- [Install](#install)
+- [Quick Start](#quick-start)
+- [Usage](#usage)
+- [What You Get](#what-you-get)
+- [How It Works](#how-it-works)
+- [Data Schema](#data-schema)
+- [Use as a Claude Skill](#use-as-a-claude-skill)
+- [Security & Privacy](#security--privacy)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Features
+
+- 🔐 **Self-verifying decrypt** — AES-256-GCM tag authentication; a wrong password fails
+  loudly instead of returning garbage.
+- 📦 **Full export** — recovers the complete backup tree (`db/*.jsonl`, prefs, card images).
+- 📝 **Obsidian vault builder** — meetings, per-meeting transcripts, memories, todos,
+  wishes, decisions, daily cards and people, all cross-linked.
+- 🧩 **Drop-in Claude Skill** — triggers automatically when you mention a `.memo` backup.
+- 🔒 **100% local** — no network, password only read from an env var, nothing logged.
+- 📖 **Documented format** — the reverse-engineered `MEMOAIR1` spec is in this README.
 
 ## Install
 
 ```bash
-pip install cryptography        # the only hard dependency (Python 3.9+)
+pip install cryptography        # the only dependency (Python 3.9+)
+```
+
+## Quick Start
+
+```bash
+MEMO_PW='your-backup-password' python3 scripts/memo_decrypt.py Backup.memo full out.zip
+unzip -o out.zip -d backup/
+python3 scripts/build_vault.py backup/ "Memo Vault/"
+# open "Memo Vault/" in Obsidian
 ```
 
 ## Usage
 
-### 1. Decrypt
+### 1 · Decrypt
 
 ```bash
-# check the password is right (fast)
+# Verify the password is correct (fast — decrypts only the first chunk)
 MEMO_PW='your-backup-password' python3 scripts/memo_decrypt.py Backup.memo verify
 
-# full decrypt -> a .zip of the backup payload
+# Full decrypt → a .zip of the backup payload
 MEMO_PW='your-backup-password' python3 scripts/memo_decrypt.py Backup.memo full out.zip
 unzip -o out.zip -d backup/
 ```
 
-`backup/` then contains `manifest.json`, `db/*.jsonl` (all your data), `prefs/`, and
-`files/card_images/`.
+The password is read from the `MEMO_PW` environment variable so it never enters your
+shell history or `argv`. `verify` prints `(version, salt_len, chunks, first16bytes)`;
+a wrong password raises instead of printing anything useful.
 
-The password lives in `MEMO_PW` so it stays out of shell history. A wrong password makes
-the GCM tag check fail and the script raises — it never returns garbage.
-
-### 2. (Optional) Build an Obsidian vault
+### 2 · Build an Obsidian vault (optional)
 
 ```bash
 python3 scripts/build_vault.py backup/ "Memo Vault/"
 ```
 
-Open `Memo Vault/` in Obsidian. You get:
+> [!WARNING]
+> `build_vault.py` **deletes and recreates** its output directory on every run. Point it
+> at a fresh path, never at an existing vault you care about.
+
+## What You Get
 
 | File / folder | Contents |
-|---|---|
-| `首页.md` | Dashboard: counts, favourites, recent meetings |
-| `会议/` | One note per meeting — summary callout, the app's write-up, linked todos, transcript link |
-| `逐字稿/` | Per-meeting verbatim transcripts (speaker + time) |
-| `记忆.md` `待办.md` `愿望.md` `决策.md` `每日微光.md` | Memories / todos / wishes / decisions / daily cards |
-| `人物/` | A note per person · `附件/` all card images |
+| --- | --- |
+| `首页.md` | Dashboard — counts, favourites, recent meetings |
+| `会议/` | One note per meeting: summary callout, the app's write-up, linked todos, transcript link |
+| `逐字稿/` | Per-meeting verbatim transcripts (speaker + timestamp) |
+| `记忆.md` | Memories, grouped by kind and importance |
+| `待办.md` · `愿望.md` · `决策.md` | Todos · wishes · decisions |
+| `每日微光.md` | Daily "glimmer" cards |
+| `人物/` | A note per person · `附件/` holds all card images |
 
-> `build_vault.py` **wipes and recreates** its output dir each run. Give it a fresh path.
+## How It Works
 
-## File format (`MEMOAIR1`)
+Recovered by disassembling the app's native Swift `BackupCryptoNative`
+(`CCKeyDerivationPBKDF` + CryptoKit `AES.GCM`). A `.memo` file is:
 
-Reverse-engineered from the app's native Swift `BackupCryptoNative`
-(`CCKeyDerivationPBKDF` + CryptoKit `AES.GCM`):
-
+```text
+┌─────────┬──────────────────────────────────────────────┐
+│ [0:8]   │ magic  "MEMOAIR1"                             │
+│ [8]     │ version byte (1 | 2)                          │
+│ [9:25]  │ salt            (16 bytes)                    │
+│ [25:37] │ fileNonce       (12 bytes; first 8 used)      │
+├─────────┼──────────────────────────────────────────────┤
+│  repeated chunks until EOF:                             │
+│   [4]   │ big-endian length prefix                      │
+│         │   bit 0x40000000 = final-chunk flag           │
+│   [L]   │ ciphertext   (L = prefix & 0xBFFFFFFF)        │
+│   [16]  │ AES-GCM tag                                   │
+└─────────┴──────────────────────────────────────────────┘
 ```
-[0:8]   magic  "MEMOAIR1"
-[8]     version (1 | 2)
-[9:25]  salt       (16 bytes)
-[25:37] fileNonce  (12 bytes; first 8 used)
-repeated chunks until EOF:
-  [4]  big-endian length prefix   (bit 0x40000000 = final-chunk flag)
-  [L]  ciphertext                 (L = prefix & 0xBFFFFFFF)
-  [16] AES-GCM tag
+
+| Stage | Scheme |
+| --- | --- |
+| Key derivation | PBKDF2-HMAC-SHA256(password, salt, **150 000** iterations, 32-byte key) |
+| Cipher | AES-256-GCM, **no AAD**, 16-byte tag |
+| Per-chunk nonce | `fileNonce[0:8] ‖ uint32_be(chunk_index)` |
+
+Because GCM authenticates every chunk, a correct decrypt is self-verifying.
+
+## Data Schema
+
+<details>
+<summary><code>db/*.jsonl</code> field cheat-sheet</summary>
+
+| Table | Key fields |
+| --- | --- |
+| `meetings` | `id, title, markdown, visualJson{keyPoints,topics}, topicCategories, favorite, worthNote, eventStartEpochMs, sourceStartMs/sourceEndMs` |
+| `transcripts` | `segmentId, text, recordedAtEpochMs, speakerRole` (self/me/other) |
+| `memories` | `kind (fact/event/goal/belief/preference/manual), text, importance, pinned, createdAtEpochMs, supersededBy` |
+| `todos` | `title, done, dueAtEpochMs, sourceQuote, sourceMeetingId, dismissed` |
+| `wishes` | `title, emoji, sourceQuote, done` |
+| `choices` | `summary, narrative, optionA/B, dimensionsJson` |
+| `timeline_cards` | `type, title, body, payloadJson` |
+| `people` | `name, role, aliases, note, mentionCount` |
+| `chat_topics` | `title, messageCount, startedAtMs, lastActiveMs` |
+
+</details>
+
+## Use as a Claude Skill
+
+Drop the whole folder into your Claude skills directory:
+
+```bash
+git clone https://github.com/Tuosang/memoair-decrypt.git ~/.claude/skills/memoair-decrypt
 ```
 
-- **KDF:** PBKDF2-HMAC-SHA256(password, salt, **150000** iterations, 32-byte key)
-- **Cipher:** AES-256-GCM, no AAD, 16-byte tag
-- **Nonce per chunk:** `fileNonce[0:8] || uint32_be(chunk_index)`
+Claude triggers it automatically when you mention a `.memo` backup, 极米记得, or exporting
+your memos to Markdown — see [`SKILL.md`](SKILL.md).
 
-## Using it as a Claude skill
+## Security & Privacy
 
-Drop the whole folder into your Claude skills directory (e.g.
-`~/.claude/skills/memoair-decrypt/`). Claude will trigger it when you mention a `.memo`
-backup, 极米记得, or exporting your memos to Markdown.
+- 🔑 The backup password is **yours**. The scripts only read it from `MEMO_PW`; it is
+  never printed, logged, or written anywhere.
+- 📴 Everything runs offline. No telemetry, no network calls.
+- 🙈 `.gitignore` excludes `*.memo`, `*.zip`, and any decrypted output so you can't commit
+  your data by accident.
+- ⚖️ A personal **data-portability** tool for backups **you created**. Only use it on your
+  own data.
 
-## Safety & privacy
+## Contributing
 
-- The backup password is **your** secret. These scripts only ever read it from the
-  `MEMO_PW` environment variable; nothing is logged, printed, or sent anywhere.
-- Decrypted content is personal data. It stays on your machine — nothing talks to the
-  network.
-- Interoperability / personal-data-portability tool for backups **you created**. Don't
-  use it on data that isn't yours.
+Issues and PRs welcome. The `MEMOAIR1` format spec above should make it easy to port the
+decryptor to another language, or to extend the vault builder with more tables.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
-
----
-
-## 中文说明
-
-**极米记得 / Memo AI**（`com.memomind.ai.mnemosyne`）的 `.memo` 加密备份解密工具，
-全程本地运行，并可把解密后的数据整理成可直接用 **Obsidian** 打开的 Markdown 知识库。
-
-> ⚠️ 需要你自己在 App 里导出备份时设置的**备份密码**。本工具不破解密码，
-> AES-256-GCM 也无法暴力破解。
-
-### 安装
-```bash
-pip install cryptography        # 唯一依赖，Python 3.9+
-```
-
-### 1. 解密
-```bash
-# 先验证密码是否正确（很快）
-MEMO_PW='你的备份密码' python3 scripts/memo_decrypt.py 备份.memo verify
-
-# 完整解密 -> 得到一个 zip
-MEMO_PW='你的备份密码' python3 scripts/memo_decrypt.py 备份.memo full out.zip
-unzip -o out.zip -d backup/
-```
-解压后 `backup/` 里就是 `manifest.json`、`db/*.jsonl`（全部数据）、`prefs/`、
-`files/card_images/`。密码放在环境变量 `MEMO_PW`，不会进命令历史；密码错误时
-GCM 校验失败会直接报错，不会输出乱码。
-
-### 2.（可选）生成 Obsidian 知识库
-```bash
-python3 scripts/build_vault.py backup/ "极米记得 Obsidian库/"
-```
-用 Obsidian 打开输出目录即可，包含：首页仪表盘、每场会议纪要（要点 + 正文 +
-关联待办 + 逐字稿链接）、逐字稿、记忆、待办、愿望、决策、每日微光、人物、附件图片。
-
-> `build_vault.py` 每次运行会**清空并重建**输出目录，请指向一个全新的路径。
-
-### 文件格式
-见上方英文 “File format” 一节：magic `MEMOAIR1`，PBKDF2-HMAC-SHA256（15 万次迭代）
-派生 AES-256-GCM 密钥，分块加密，每块 nonce = `fileNonce[0:8] + 大端块序号`。
-
-### 作为 Claude 技能使用
-把整个文件夹放进 `~/.claude/skills/memoair-decrypt/`，当你提到 `.memo` 备份、
-极米记得、或想把 memo 导出成 Markdown 时，Claude 会自动调用。
-
-### 隐私
-密码是你的秘密，脚本只从 `MEMO_PW` 读取，不记录、不打印、不上传；解密内容全部留在
-本地，不联网。请只对**你自己创建的备份**使用。
+[MIT](LICENSE) © Kevin Yan
