@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<script>document.documentElement.dataset.theme = "dark";</script>
+<link rel="stylesheet" href="theme.css">
+<style>
+  .canvas { width: 1280px; height: 720px; padding: 36px 40px;
+    background: radial-gradient(700px 500px at 0% 100%, #0c2341, transparent 70%),
+                radial-gradient(800px 500px at 100% 0%, #0f2a18, transparent 70%), #0d1117; }
+  .heads { display: grid; grid-template-columns: 400px 72px 1fr; margin-bottom: 12px; }
+  .heads div { font: 700 12px var(--sans); letter-spacing: 1.6px; color: #8b949e; }
+  .heads b { color: #f0f6fc; letter-spacing: 0; font-size: 15px; margin-left: 8px; }
+  .grid { display: grid; grid-template-columns: 400px 72px 1fr; height: 610px; }
+  .panel { border: 1px solid #30363d; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+
+  .hex { background: #0b0f14; padding: 20px 22px; display: flex; flex-direction: column; }
+  .hex pre { font: 14px/1.78 var(--mono); color: #484f58; margin: 0; }
+  .hex .m { color: #58a6ff; font-weight: 700; } .hex .v { color: #f0883e; font-weight: 700; }
+  .hex .s { color: #b388ff; } .hex .nn { color: #3fb950; } .hex .ln { color: #d29922; font-weight: 700; }
+  .legend { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px 14px; font: 12px var(--sans); color: #8b949e; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
+  .lock { margin-top: 12px; font: 13px var(--sans); color: #8b949e; }
+
+  .mid { display: grid; place-items: center; }
+  .mid svg { width: 40px; height: 40px; color: #8b949e; }
+
+  .app { display: grid; grid-template-columns: 215px 1fr; background: #1e1e1e; }
+  .side { background: #262626; border-right: 1px solid #333; padding: 14px 10px; font: 13px/1.95 var(--sans); color: #b3b3b3; }
+  .side .t { font: 700 11px var(--sans); letter-spacing: 1.2px; color: #7a7a7a; margin: 0 6px 6px; }
+  .side div { padding: 0 8px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side .in { padding-left: 26px; color: #9a9a9a; font-size: 12.5px; }
+  .side .on { background: #3a3550; color: #fff; }
+  .note { padding: 22px 30px; color: #dcddde; font: 14px/1.6 var(--sans); overflow: hidden; }
+  .props { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 14px; }
+  .props span { font-size: 12px; padding: 2px 9px; border-radius: 6px; background: #2a2a2a; color: #a8a8a8; }
+  .props .tg { background: #2f2a45; color: #c4b5fd; }
+  .note h1 { font-size: 26px; font-weight: 750; color: #fff; margin-bottom: 6px; }
+  .badges { font-size: 13px; color: #a8a8a8; margin-bottom: 12px; }
+  .callout { border-left: 3px solid #4fb6ff; background: rgba(79,182,255,.08); border-radius: 6px; padding: 9px 14px; margin-bottom: 12px; }
+  .callout b { color: #4fb6ff; font-size: 13.5px; }
+  .callout ul { margin: 4px 0 0 18px; font-size: 13.5px; }
+  .note h2 { font-size: 16px; color: #fff; margin: 12px 0 6px; padding-bottom: 4px; border-bottom: 1px solid #333; }
+  .note ol, .note .todo { font-size: 13.5px; }
+  .note ol { margin-left: 20px; }
+  .todo div { display: flex; gap: 8px; align-items: center; }
+  .todo i { width: 14px; height: 14px; border: 1.5px solid #8a8a8a; border-radius: 4px; display: inline-block; flex: none; }
+  .todo small { color: #8a8a8a; }
+  .link { margin-top: 10px; font-size: 13.5px; color: #a78bfa; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="heads">
+    <div>BEFORE<b>Sample.memo</b></div><div></div><div>AFTER<b>Memo Vault</b></div>
+  </div>
+  <div class="grid">
+    <div class="panel hex">
+<pre><span class="m">4d45 4d4f 4149 5231</span> <span class="v">02</span><span class="s">98 4c80 a87c 5cf8</span>
+<span class="s">ee02 db12 5652 ff90 fe</span><span class="nn">86 0f14 dcfb c487</span>
+<span class="nn">993c b386 96</span><span class="ln">40 0030 c8</span>26 696d 39d8 4161
+3a75 fa80 4513 113e dafe 1d14 66db a9cb
+0352 384e 86b6 df8d 8ecc f628 1eec a5f4
+60c1 d191 3e5c 6786 355d 55c5 667e 643d
+1d5b e9d3 a926 5739 87a8 7eb1 566b cbdf
+361c 016e c0ee ae0c 8afb b648 c21f 9514
+1d06 8312 a428 1d38 03d0 215d 14f1 ee37
+3342 40f7 41f1 11f5 2eee 93e1 5e8c 03d5
+fb53 7e7d 4145 e02d 7e6d 5fc6 1523 2bfd
+f45e 76ad 7f4a 531d 6cda 3edc 3570 fdc8
+9335 755d 598d 453c 463c b98a 2cf8 a084
+b72b 6bf2 8ecb 46db 3a4d e3da 6957 8019
+e585 3e5f c5fa 5b2e 44ad 8452 f495 7128
+……</pre>
+      <div class="legend">
+        <span><i style="background:#58a6ff"></i>magic</span><span><i style="background:#f0883e"></i>version</span>
+        <span><i style="background:#b388ff"></i>salt</span><span><i style="background:#3fb950"></i>nonce</span>
+        <span><i style="background:#d29922"></i>length + final flag</span><span><i style="background:#484f58"></i>ciphertext</span>
+      </div>
+      <div class="lock">🔒 AES-256-GCM — unreadable without your password</div>
+    </div>
+
+    <div class="mid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+
+    <div class="panel app">
+      <div class="side">
+        <div class="t">MEMO VAULT</div>
+        <div>📒 首页</div>
+        <div>📁 会议</div>
+        <div class="in on">11-17 新品发布节奏对齐</div>
+        <div class="in">11-18 和阿杰聊职业规划</div>
+        <div class="in">11-19 周会：用户反馈复盘</div>
+        <div class="in">11-20 读书会：《原则》</div>
+        <div class="in">11-22 周末计划</div>
+        <div>📁 逐字稿</div>
+        <div>📁 人物</div>
+        <div>🧠 记忆</div>
+        <div>✅ 待办</div>
+        <div>💬 对话</div>
+        <div>🌠 愿望</div>
+        <div>✨ 每日微光</div>
+      </div>
+      <div class="note">
+        <div class="props"><span>📅 2026-11-17 · 10:00–11:05</span><span>📍 公司 3F 会议室</span><span class="tg">#会议</span><span class="tg">#工作</span></div>
+        <h1>新品发布节奏对齐</h1>
+        <div class="badges">⭐ 收藏　📌 值得记</div>
+        <div class="callout"><b>≡ 要点</b>
+          <ul><li>发布会定在 12 月 9 日，预热从 11 月底开始</li><li>官网与电商详情页 12 月 2 日前定稿</li><li>小林负责发布会彩排排期</li></ul></div>
+        <h2>结论</h2>
+        <ol><li>发布日期 <b>12 月 9 日</b> 不再变动</li><li>每周一上午同步进度</li></ol>
+        <h2>关联待办</h2>
+        <div class="todo"><div><i></i>发出发布会彩排排期 <small>截止 2026-11-21 18:00</small></div>
+          <div><i></i>电商详情页提交审核 <small>截止 2026-11-25 12:00</small></div></div>
+        <div class="link">▶ 打开完整逐字稿（5 句）</div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

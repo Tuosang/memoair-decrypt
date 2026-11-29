@@ -1,10 +1,15 @@
-# never commit backups, decrypted data, or secrets
+# Never commit real backups, decrypted data or vaults
 *.memo
+!examples/Sample.memo
 *.zip
+*.zip.part
+MemoBackup*/
+Sample/
 backup/
 *Vault*/
 *库*/
-MemoBackup*/
+
+# Python / OS
 __pycache__/
 *.pyc
 .DS_Store

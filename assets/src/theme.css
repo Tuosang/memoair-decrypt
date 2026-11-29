@@ -1,0 +1,31 @@
+/* Shared design tokens for the README images. Rendered by render.sh (headless Chrome). */
+:root {
+  --bg: #ffffff; --bg2: #f6f8fa; --card: #ffffff; --line: #d0d7de; --line2: #e6eaef;
+  --fg: #1f2328; --fg2: #59636e; --fg3: #818b98;
+  --crypto: #8250df; --crypto-bg: #fbefff; --crypto-line: #d8b9ff;
+  --file: #0969da; --file-bg: #ddf4ff; --file-line: #a6d4ff;
+  --ok: #1a7f37; --ok-bg: #dafbe1; --ok-line: #9be9a8;
+  --warn: #9a6700; --warn-bg: #fff8c5;
+  --shadow: 0 1px 2px rgba(31,35,40,.06), 0 8px 24px rgba(31,35,40,.08);
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  --bg: #0d1117; --bg2: #010409; --card: #161b22; --line: #30363d; --line2: #21262d;
+  --fg: #e6edf3; --fg2: #9198a1; --fg3: #6e7681;
+  --crypto: #b388ff; --crypto-bg: #1f1633; --crypto-line: #6e40c9;
+  --file: #58a6ff; --file-bg: #0c2341; --file-line: #1f6feb;
+  --ok: #3fb950; --ok-bg: #0f2a18; --ok-line: #238636;
+  --warn: #d29922; --warn-bg: #2b2111;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { background: var(--bg); }
+body { font-family: var(--sans); color: var(--fg); -webkit-font-smoothing: antialiased; }
+.canvas { position: relative; overflow: hidden; background: var(--bg); }
+.mono { font-family: var(--mono); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.label { font-size: 12px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--fg3); }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600;
+  padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--fg2); }
+.chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }

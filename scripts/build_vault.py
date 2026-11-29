@@ -1,297 +1,448 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Turn a decrypted 极米记得 backup (db/*.jsonl) into an Obsidian vault of Markdown notes."""
-import json, os, re, sys, shutil, collections
-from datetime import datetime
-try:
-    from zoneinfo import ZoneInfo
-    TZ = ZoneInfo("Asia/Shanghai")
-except Exception:
-    TZ = None
+"""build_vault — turn a decrypted 极米记得 / Memo AI backup into an Obsidian vault.
 
-SRC = sys.argv[1]          # .../MemoBackup-xxx  (extracted root)
-OUT = sys.argv[2]          # output vault dir
-DB = os.path.join(SRC, "db")
+Usage:
+    python3 build_vault.py <backup-folder-or-zip> <vault-folder> [--tz Asia/Shanghai]
 
-def rows(name):
-    p = os.path.join(DB, name + ".jsonl")
-    if not os.path.exists(p): return
-    with open(p, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                try: yield json.loads(line)
-                except Exception: pass
+<backup-folder> is what memo_decrypt.py extracts (it contains manifest.json and db/).
+A decrypted .zip works too. The vault folder is created; re-running regenerates a
+vault this script made before, and refuses to touch any other non-empty folder
+unless you pass --force.
+"""
+from __future__ import annotations
 
-def ms2dt(ms):
-    if not ms: return None
-    try:
-        return datetime.fromtimestamp(ms/1000, TZ) if TZ else datetime.fromtimestamp(ms/1000)
-    except Exception: return None
-
-def fdate(ms, fmt="%Y-%m-%d %H:%M"):
-    d = ms2dt(ms); return d.strftime(fmt) if d else ""
-
-def sanitize(s, maxlen=70):
-    s = (s or "").replace("\n", " ").strip()
-    s = re.sub(r'[\\/:*?"<>|#\[\]^]', " ", s)
-    s = re.sub(r"\s+", " ", s).strip(" .")
-    return (s[:maxlen].strip() or "无标题")
-
-def oneline(s):
-    return re.sub(r"\s*\n+\s*", " / ", (s or "").strip())
-
-def jparse(v, default=None):
-    if v is None: return default
-    if isinstance(v, (list, dict)): return v
-    try: return json.loads(v)
-    except Exception: return default
-
-def ensure(d): os.makedirs(d, exist_ok=True); return d
-
-CAT = {"work":"工作","life":"生活","inspiration":"灵感","learning":"学习"}
-KIND = {"fact":"事实","event":"事件","goal":"目标","belief":"信念","preference":"偏好","manual":"手动"}
-
-if os.path.exists(OUT): shutil.rmtree(OUT)
-ensure(OUT)
-dir_meet = ensure(os.path.join(OUT, "会议"))
-dir_tr = ensure(os.path.join(OUT, "逐字稿"))
-dir_ppl = ensure(os.path.join(OUT, "人物"))
-dir_att = ensure(os.path.join(OUT, "附件"))
-
-# ---------- load transcripts, index by time ----------
-tr_all = []
-for t in rows("transcripts"):
-    if t.get("llmExcluded"): pass
-    tr_all.append(t)
-tr_all.sort(key=lambda x: x.get("recordedAtEpochMs") or 0)
-tr_ms = [x.get("recordedAtEpochMs") or 0 for x in tr_all]
+import argparse
 import bisect
-def transcripts_in(a, b):
-    if not a or not b: return []
-    lo = bisect.bisect_left(tr_ms, a); hi = bisect.bisect_right(tr_ms, b)
-    return tr_all[lo:hi]
-def spk(t):
-    r = (t.get("speakerRole") or "").lower()
-    if r in ("self","me"): return "我"
-    if r == "other": return "他人"
-    return "·"
+import collections
+import json
+import re
+import shutil
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
-# ---------- todos / wishes grouped by meeting ----------
-todos = list(rows("todos"))
-wishes = list(rows("wishes"))
-todo_by_meet = collections.defaultdict(list)
-for td in todos:
-    if td.get("sourceMeetingId"): todo_by_meet[td["sourceMeetingId"]].append(td)
+MARKER = ".memoair-vault"   # marks folders this script generated (safe to regenerate)
 
-people = list(rows("people"))
-pname = {p["id"]: p["name"] for p in people}
+CAT = {"work": "工作", "life": "生活", "inspiration": "灵感", "learning": "学习"}
+KIND = {"fact": "事实", "event": "事件", "goal": "目标", "belief": "信念",
+        "preference": "偏好", "manual": "手动"}
+KIND_ORDER = ["fact", "belief", "goal", "preference", "event", "manual"]
+CHAT_ROLE = {"user": ("quote", "我"), "assistant": ("note", "记得"),
+             "proactive": ("tip", "记得 · 主动")}
 
-# ---------- meetings ----------
-meetings = list(rows("meetings"))
-meetings.sort(key=lambda m: m.get("eventStartEpochMs") or m.get("createdAtEpochMs") or 0)
-meet_index = []
-for m in meetings:
-    start = m.get("eventStartEpochMs") or m.get("sourceStartMs") or m.get("createdAtEpochMs")
-    cats = jparse(m.get("topicCategories"), []) or []
-    tags = ["会议"] + [CAT.get(c, c) for c in cats]
-    title = m.get("title") or "无标题会议"
-    fav = bool(m.get("favorite")); worth = bool(m.get("worthNote"))
-    fname = f"{fdate(start,'%Y-%m-%d %H%M')} {sanitize(title)}"
-    mdpath = os.path.join(dir_meet, fname + ".md")
-    # transcripts
-    trs = transcripts_in(m.get("sourceStartMs"), m.get("sourceEndMs"))
-    tr_link = ""
-    if trs:
-        trname = fname
-        with open(os.path.join(dir_tr, trname + ".md"), "w", encoding="utf-8") as tf:
-            tf.write(f"---\ntags: [逐字稿]\n会议: \"[[{fname}]]\"\n---\n\n")
-            tf.write(f"# 逐字稿 · {title}\n\n> [[{fname}|← 返回会议纪要]] · 共 {len(trs)} 句\n\n")
-            last = None
+def load_tz(name: str):
+    try:
+        return ZoneInfo(name)
+    except Exception:  # Windows has no system tz database unless `tzdata` is installed
+        if name == "Asia/Shanghai":
+            return timezone(timedelta(hours=8), "CST")  # fixed UTC+8, no DST: exact
+        sys.exit(f"✗ Unknown time zone {name!r} (on Windows: pip install tzdata)")
+
+
+TZ = load_tz("Asia/Shanghai")
+
+
+# --------------------------------------------------------------------------- helpers
+
+def fdate(ms, fmt: str = "%Y-%m-%d %H:%M") -> str:
+    if not ms:
+        return ""
+    try:
+        return datetime.fromtimestamp(ms / 1000, TZ).strftime(fmt)
+    except (OverflowError, OSError, ValueError, TypeError):
+        return ""
+
+
+def sanitize(text, maxlen: int = 70) -> str:
+    """Make a string safe as an Obsidian file name."""
+    text = (text or "").replace("\n", " ").strip()
+    text = re.sub(r'[\\/:*?"<>|#\[\]^]', " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" .")
+    return text[:maxlen].strip() or "无标题"
+
+
+def pad(text: str, width: int) -> str:
+    """Left-align by terminal display width (CJK characters take two columns)."""
+    import unicodedata
+    shown = sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
+    return text + " " * max(width - shown, 0)
+
+
+def oneline(text) -> str:
+    return re.sub(r"\s*\n+\s*", " / ", (text or "").strip())
+
+
+def jparse(value, default=None):
+    if value is None:
+        return default
+    if isinstance(value, (list, dict)):
+        return value
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def callout(kind: str, title: str, body: str) -> str:
+    lines = (body or "").strip().splitlines() or [""]
+    return "\n".join([f"> [!{kind}] {title}"] + [f"> {ln}" for ln in lines]) + "\n"
+
+
+class Names:
+    """Hand out unique file names inside one folder."""
+
+    def __init__(self):
+        self.used: set[str] = set()
+
+    def take(self, base: str) -> str:
+        name, n = base, 2
+        while name.lower() in self.used:
+            name = f"{base} ({n})"
+            n += 1
+        self.used.add(name.lower())
+        return name
+
+
+class Backup:
+    def __init__(self, root: Path):
+        self.root = root
+        self.db = root / "db"
+
+    def rows(self, table: str) -> list[dict]:
+        path = self.db / f"{table}.jsonl"
+        out = []
+        if path.exists():
+            with path.open(encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if line:
+                        try:
+                            out.append(json.loads(line))
+                        except ValueError:
+                            pass
+        return out
+
+
+# --------------------------------------------------------------------------- sections
+
+def build(src: Path, out: Path, label: str | None = None) -> dict:
+    bk = Backup(src)
+    label = label or src.name
+    dirs = {k: out / k for k in ("会议", "逐字稿", "人物", "附件")}
+    for d in dirs.values():
+        d.mkdir(parents=True, exist_ok=True)
+    (out / MARKER).write_text("generated by memoair-decrypt/build_vault.py\n", "utf-8")
+
+    def write(path: Path, text: str) -> None:
+        path.write_text(text, encoding="utf-8")
+
+    # ---- transcripts, indexed by time so each meeting can take its own slice
+    transcripts = sorted(bk.rows("transcripts"), key=lambda t: t.get("recordedAtEpochMs") or 0)
+    tr_ms = [t.get("recordedAtEpochMs") or 0 for t in transcripts]
+
+    def transcripts_in(a, b):
+        if not a or not b:
+            return []
+        return transcripts[bisect.bisect_left(tr_ms, a):bisect.bisect_right(tr_ms, b)]
+
+    def speaker(t) -> str:
+        role = (t.get("speakerRole") or "").lower()
+        return "我" if role in ("self", "me") else "他人" if role == "other" else "·"
+
+    todos = bk.rows("todos")
+    todo_by_meeting = collections.defaultdict(list)
+    for td in todos:
+        if td.get("sourceMeetingId"):
+            todo_by_meeting[td["sourceMeetingId"]].append(td)
+
+    # ---- meetings (+ their transcript notes)
+    meetings = sorted(bk.rows("meetings"),
+                      key=lambda m: m.get("eventStartEpochMs") or m.get("createdAtEpochMs") or 0)
+    names = Names()
+    index = []
+    for m in meetings:
+        start = m.get("eventStartEpochMs") or m.get("sourceStartMs") or m.get("createdAtEpochMs")
+        end = m.get("eventEndEpochMs") or m.get("sourceEndMs")
+        cats = jparse(m.get("topicCategories"), []) or []
+        title = m.get("title") or "无标题会议"
+        fav, worth = bool(m.get("favorite")), bool(m.get("worthNote"))
+        fname = names.take(f"{fdate(start, '%Y-%m-%d %H%M')} {sanitize(title)}")
+
+        trs = transcripts_in(m.get("sourceStartMs"), m.get("sourceEndMs"))
+        if trs:
+            lines = [f"---\ntags: [逐字稿]\n会议: \"[[{fname}]]\"\n---\n",
+                     f"# 逐字稿 · {title}\n",
+                     f"> [[{fname}|← 返回会议纪要]] · 共 {len(trs)} 句\n"]
             for t in trs:
-                txt = (t.get("text") or "").strip()
-                if not txt: continue
-                hm = fdate(t.get("recordedAtEpochMs"), "%H:%M")
-                s = spk(t)
-                tf.write(f"**[{hm}] {s}：** {txt}\n\n")
-        tr_link = f"\n## 逐字稿\n> [[{trname}|▶ 打开完整逐字稿（{len(trs)} 句）]]\n"
-    # body
-    kp = (jparse(m.get("visualJson"), {}) or {}).get("keyPoints") or []
-    out = []
-    out.append("---")
-    out.append(f"date: {fdate(start,'%Y-%m-%d')}")
-    out.append(f"time: \"{fdate(start,'%H:%M')}\"")
-    out.append(f"tags: [{', '.join(tags)}]")
-    if fav: out.append("favorite: true")
-    out.append(f"记得ID: {m.get('id')}")
-    out.append("---\n")
-    out.append(f"# {title}\n")
-    badge = []
-    if fav: badge.append("⭐ 收藏")
-    if worth: badge.append("📌 值得记")
-    if badge: out.append(" ".join(badge) + "\n")
-    if kp:
-        out.append("> [!summary] 要点")
-        for k in kp: out.append(f"> - {k}")
-        out.append("")
-    body = (m.get("markdown") or "").strip()
-    # drop a leading duplicated "## title" line
-    body = re.sub(r"^#{1,6}\s*" + re.escape(title) + r"\s*\n", "", body)
-    out.append(body + "\n")
-    # related todos
-    rts = todo_by_meet.get(m.get("id"), [])
-    if rts:
-        out.append("## 关联待办")
-        for td in rts:
-            box = "x" if td.get("done") else " "
-            due = fdate(td.get("dueAtEpochMs")); due = f" (截止 {due})" if due else ""
-            out.append(f"- [{box}] {td.get('title','')}{due}")
-        out.append("")
-    if tr_link: out.append(tr_link)
-    with open(mdpath, "w", encoding="utf-8") as f:
-        f.write("\n".join(out))
-    meet_index.append((start, fname, title, fav, cats))
+                text = (t.get("text") or "").strip()
+                if text:
+                    lines.append(f"**[{fdate(t.get('recordedAtEpochMs'), '%H:%M')}] {speaker(t)}：** {text}\n")
+            write(dirs["逐字稿"] / f"{fname}.md", "\n".join(lines) + "\n")
 
-# ---------- memories ----------
-mems = list(rows("memories"))
-by_kind = collections.defaultdict(list)
-for mm in mems:
-    if mm.get("supersededBy"): continue
-    by_kind[mm.get("kind","其他")].append(mm)
-with open(os.path.join(OUT, "记忆.md"), "w", encoding="utf-8") as f:
-    f.write("---\ntags: [记忆]\n---\n\n# 记忆\n\n")
-    f.write(f"> 共 {sum(len(v) for v in by_kind.values())} 条\n\n")
-    for k in ["fact","belief","goal","preference","event","manual"]:
-        items = by_kind.get(k)
-        if not items: continue
-        f.write(f"## {KIND.get(k,k)}（{len(items)}）\n\n")
-        items.sort(key=lambda x:(-(x.get('importance') or 0), x.get('createdAtEpochMs') or 0))
+        fm = ["---", f"date: {fdate(start, '%Y-%m-%d')}", f"time: \"{fdate(start, '%H:%M')}\""]
+        if end and fdate(end, "%H:%M"):
+            fm.append(f"end: \"{fdate(end, '%H:%M')}\"")
+        if m.get("locationLabel"):
+            fm.append(f"location: {json.dumps(m['locationLabel'], ensure_ascii=False)}")
+        fm.append(f"tags: [{', '.join(['会议'] + [CAT.get(c, c) for c in cats])}]")
+        if fav:
+            fm.append("favorite: true")
+        fm += [f"记得ID: {m.get('id')}", "---\n"]
+
+        body = [*fm, f"# {title}\n"]
+        badges = (["⭐ 收藏"] if fav else []) + (["📌 值得记"] if worth else [])
+        if badges:
+            body.append(" ".join(badges) + "\n")
+        key_points = (jparse(m.get("visualJson"), {}) or {}).get("keyPoints") or []
+        if key_points:
+            body.append("> [!summary] 要点")
+            body += [f"> - {oneline(k)}" for k in key_points]
+            body.append("")
+        text = (m.get("markdown") or "").strip()
+        text = re.sub(r"^#{1,6}\s*" + re.escape(title) + r"\s*\n", "", text)  # drop duplicate title
+        body.append(text + "\n")
+        related = todo_by_meeting.get(m.get("id"), [])
+        if related:
+            body.append("## 关联待办")
+            for td in related:
+                due = fdate(td.get("dueAtEpochMs"))
+                body.append(f"- [{'x' if td.get('done') else ' '}] {oneline(td.get('title'))}"
+                            + (f" (截止 {due})" if due else ""))
+            body.append("")
+        if trs:
+            body.append(f"\n## 逐字稿\n> [[{fname}|▶ 打开完整逐字稿（{len(trs)} 句）]]\n")
+        write(dirs["会议"] / f"{fname}.md", "\n".join(body))
+        index.append((start or 0, fname, title, fav, cats))
+
+    # ---- memories
+    memories = [mm for mm in bk.rows("memories") if not mm.get("supersededBy")]
+    by_kind = collections.defaultdict(list)
+    for mm in memories:
+        by_kind[mm.get("kind") or "manual"].append(mm)
+    lines = ["---\ntags: [记忆]\n---\n", "# 记忆\n", f"> 共 {len(memories)} 条\n"]
+    for kind in KIND_ORDER + sorted(set(by_kind) - set(KIND_ORDER)):
+        items = by_kind.get(kind)
+        if not items:
+            continue
+        lines.append(f"## {KIND.get(kind, kind)}（{len(items)}）\n")
+        items.sort(key=lambda x: (-(x.get("importance") or 0), x.get("createdAtEpochMs") or 0))
         for mm in items:
             star = "⭐" if mm.get("pinned") else ""
-            imp = "●"*(mm.get("importance") or 0)
-            d = fdate(mm.get("createdAtEpochMs"),"%Y-%m-%d")
-            f.write(f"- {star}{mm.get('text','').strip()}  <small>`{imp}` {d}</small>\n")
-        f.write("\n")
+            dots = "●" * int(mm.get("importance") or 0)
+            lines.append(f"- {star}{oneline(mm.get('text'))}  <small>`{dots}` "
+                         f"{fdate(mm.get('createdAtEpochMs'), '%Y-%m-%d')}</small>")
+        lines.append("")
+    write(out / "记忆.md", "\n".join(lines) + "\n")
 
-# ---------- todos ----------
-with open(os.path.join(OUT, "待办.md"), "w", encoding="utf-8") as f:
-    f.write("---\ntags: [待办]\n---\n\n# 待办\n\n")
-    opents = [t for t in todos if not t.get("done") and not t.get("dismissed")]
-    donets = [t for t in todos if t.get("done")]
-    opents.sort(key=lambda x:(x.get("dueAtEpochMs") or 9e18, x.get("createdAtEpochMs") or 0))
-    f.write(f"## 未完成（{len(opents)}）\n\n")
-    for t in opents:
-        due = fdate(t.get("dueAtEpochMs")); due=f" 📅 {due}" if due else ""
-        f.write(f"- [ ] {t.get('title','')}{due}\n")
-        q = oneline(t.get("sourceQuote"))
-        if q: f.write(f"\t> {q}\n")
-    f.write(f"\n## 已完成（{len(donets)}）\n\n")
-    for t in sorted(donets, key=lambda x:-(x.get("doneAtEpochMs") or 0)):
-        f.write(f"- [x] {t.get('title','')}\n")
+    # ---- todos
+    open_todos = sorted((t for t in todos if not t.get("done") and not t.get("dismissed")),
+                        key=lambda x: (x.get("dueAtEpochMs") or 9e18, x.get("createdAtEpochMs") or 0))
+    done_todos = sorted((t for t in todos if t.get("done")), key=lambda x: -(x.get("doneAtEpochMs") or 0))
+    lines = ["---\ntags: [待办]\n---\n", "# 待办\n", f"## 未完成（{len(open_todos)}）\n"]
+    for t in open_todos:
+        due = fdate(t.get("dueAtEpochMs"))
+        lines.append(f"- [ ] {oneline(t.get('title'))}" + (f" 📅 {due}" if due else ""))
+        if t.get("sourceQuote"):
+            lines.append(f"\t> {oneline(t['sourceQuote'])}")
+    lines.append(f"\n## 已完成（{len(done_todos)}）\n")
+    lines += [f"- [x] {oneline(t.get('title'))}" for t in done_todos]
+    write(out / "待办.md", "\n".join(lines) + "\n")
 
-# ---------- wishes ----------
-with open(os.path.join(OUT, "愿望.md"), "w", encoding="utf-8") as f:
-    f.write("---\ntags: [愿望]\n---\n\n# 愿望清单\n\n")
-    for w in sorted(wishes, key=lambda x:-(x.get("createdAtEpochMs") or 0)):
-        box="x" if w.get("done") else " "
-        f.write(f"- [{box}] {w.get('emoji','')} **{w.get('title','')}**\n")
-        q=oneline(w.get("sourceQuote"))
-        if q: f.write(f"\t> {q}\n")
+    # ---- wishes
+    wishes = sorted(bk.rows("wishes"), key=lambda x: -(x.get("createdAtEpochMs") or 0))
+    lines = ["---\ntags: [愿望]\n---\n", "# 愿望清单\n"]
+    for w in wishes:
+        lines.append(f"- [{'x' if w.get('done') else ' '}] {w.get('emoji') or ''} **{oneline(w.get('title'))}**")
+        if w.get("sourceQuote"):
+            lines.append(f"\t> {oneline(w['sourceQuote'])}")
+    write(out / "愿望.md", "\n".join(lines) + "\n")
 
-# ---------- choices ----------
-choices = list(rows("choices"))
-if choices:
-    with open(os.path.join(OUT, "决策.md"), "w", encoding="utf-8") as f:
-        f.write("---\ntags: [决策]\n---\n\n# 决策 / 纠结\n\n")
-        for c in sorted(choices, key=lambda x:-(x.get("createdAtEpochMs") or 0)):
-            if c.get("hidden"): continue
-            f.write(f"## {c.get('summary','')}\n\n")
-            d=fdate(c.get("createdAtEpochMs"),"%Y-%m-%d")
-            if d: f.write(f"*{d}*\n\n")
-            if c.get("narrative"): f.write(c["narrative"].strip()+"\n\n")
-            f.write(f"- **A：** {c.get('optionA','')}\n- **B：** {c.get('optionB','')}\n\n")
+    # ---- choices
+    choices = [c for c in bk.rows("choices") if not c.get("hidden")]
+    if choices:
+        lines = ["---\ntags: [决策]\n---\n", "# 决策 / 纠结\n"]
+        for c in sorted(choices, key=lambda x: -(x.get("createdAtEpochMs") or 0)):
+            lines.append(f"## {oneline(c.get('summary'))}\n")
+            if fdate(c.get("createdAtEpochMs")):
+                lines.append(f"*{fdate(c.get('createdAtEpochMs'), '%Y-%m-%d')}*\n")
+            if c.get("narrative"):
+                lines.append(c["narrative"].strip() + "\n")
+            lines.append(f"- **A：** {oneline(c.get('optionA'))}\n- **B：** {oneline(c.get('optionB'))}\n")
             dims = jparse(c.get("dimensionsJson"), []) or []
             if dims:
-                f.write("考量维度：\n")
-                for dm in dims: f.write(f"> - {dm}\n")
-                f.write("\n")
+                lines.append("考量维度：")
+                lines += [f"> - {oneline(d if isinstance(d, str) else json.dumps(d, ensure_ascii=False))}"
+                          for d in dims]
+                lines.append("")
+        write(out / "决策.md", "\n".join(lines) + "\n")
 
-# ---------- timeline cards (每日微光) ----------
-cards = list(rows("timeline_cards"))
-imgdir = os.path.join(SRC, "files", "card_images")
-copied_imgs = set()
-with open(os.path.join(OUT, "每日微光.md"), "w", encoding="utf-8") as f:
-    f.write("---\ntags: [卡片]\n---\n\n# 每日微光\n\n")
-    byday = collections.defaultdict(list)
-    for c in cards: byday[fdate(c.get("createdAtEpochMs"),"%Y-%m-%d")].append(c)
-    for day in sorted(byday, reverse=True):
-        if not day: continue
-        f.write(f"## {day}\n\n")
-        for c in byday[day]:
-            f.write(f"### {c.get('title','')}\n\n")
-            body=(c.get("body") or "").strip()
-            if body: f.write(body+"\n\n")
-            pj=jparse(c.get("payloadJson"),{}) or {}
-            # try to find an image path reference
-            for key in ("imagePath","image","coverImage"):
-                v=pj.get(key)
-                if isinstance(v,str) and v:
-                    base=os.path.basename(v)
-                    src=os.path.join(imgdir,base)
-                    if os.path.exists(src):
-                        shutil.copy(src,os.path.join(dir_att,base)); copied_imgs.add(base)
-                        f.write(f"![[{base}]]\n\n")
+    # ---- daily cards (每日微光) + images
+    cards = bk.rows("timeline_cards")
+    img_dir = src / "files" / "card_images"
+    copied = set()
+    by_day = collections.defaultdict(list)
+    for c in cards:
+        by_day[fdate(c.get("createdAtEpochMs"), "%Y-%m-%d")].append(c)
+    lines = ["---\ntags: [卡片]\n---\n", "# 每日微光\n"]
+    for day in sorted((d for d in by_day if d), reverse=True):
+        lines.append(f"## {day}\n")
+        for c in by_day[day]:
+            lines.append(f"### {oneline(c.get('title'))}\n")
+            if (c.get("body") or "").strip():
+                lines.append(c["body"].strip() + "\n")
+            payload = jparse(c.get("payloadJson"), {}) or {}
+            for key in ("imagePath", "image", "coverImage"):
+                ref = payload.get(key)
+                if isinstance(ref, str) and ref and (img_dir / Path(ref).name).is_file():
+                    name = Path(ref).name
+                    shutil.copy2(img_dir / name, dirs["附件"] / name)
+                    copied.add(name)
+                    lines.append(f"![[{name}]]\n")
+                    break
+    write(out / "每日微光.md", "\n".join(lines) + "\n")
+    if img_dir.is_dir():                       # keep every image, referenced or not
+        for img in img_dir.iterdir():
+            if img.is_file() and img.name not in copied:
+                shutil.copy2(img, dirs["附件"] / img.name)
 
-# copy any remaining card images into 附件 so none are lost
-if os.path.isdir(imgdir):
-    for fn in os.listdir(imgdir):
-        if fn not in copied_imgs:
-            shutil.copy(os.path.join(imgdir,fn), os.path.join(dir_att,fn))
+    # ---- people
+    people = bk.rows("people")
+    pnames = Names()
+    for p in people:
+        lines = [f"---\ntags: [人物]\n---\n", f"# {p.get('name') or ''}\n"]
+        if p.get("role"):
+            lines.append(f"- 角色：{p['role']}")
+        if p.get("aliases"):
+            lines.append(f"- 别名：{p['aliases']}")
+        lines.append(f"- 提及次数：{p.get('mentionCount') or 0}")
+        first, last = fdate(p.get("firstSeenEpochMs"), "%Y-%m-%d"), fdate(p.get("lastSeenEpochMs"), "%Y-%m-%d")
+        if first:
+            lines.append(f"- 首次：{first}　最近：{last}")
+        if p.get("note"):
+            lines.append(f"\n{p['note']}")
+        write(dirs["人物"] / f"{pnames.take(sanitize(p.get('name') or '人物'))}.md", "\n".join(lines) + "\n")
 
-# ---------- people ----------
-for p in people:
-    nm = sanitize(p.get("name","人物"))
-    with open(os.path.join(dir_ppl, nm+".md"),"w",encoding="utf-8") as f:
-        f.write(f"---\ntags: [人物]\n---\n\n# {p.get('name','')}\n\n")
-        if p.get("role"): f.write(f"- 角色：{p['role']}\n")
-        if p.get("aliases"): f.write(f"- 别名：{p['aliases']}\n")
-        f.write(f"- 提及次数：{p.get('mentionCount',0)}\n")
-        fs=fdate(p.get("firstSeenEpochMs"),"%Y-%m-%d"); ls=fdate(p.get("lastSeenEpochMs"),"%Y-%m-%d")
-        if fs: f.write(f"- 首次：{fs}　最近：{ls}\n")
-        if p.get("note"): f.write(f"\n{p['note']}\n")
+    # ---- conversations with 记得 (topics + their messages, then proactive pushes)
+    topics = sorted(bk.rows("chat_topics"), key=lambda x: -(x.get("lastActiveMs") or 0))
+    messages = sorted(bk.rows("chat_messages"), key=lambda x: x.get("createdAtEpochMs") or 0)
+    if topics or messages:
+        by_topic = collections.defaultdict(list)
+        for msg in messages:
+            by_topic[msg.get("topicId")].append(msg)
 
-# ---------- chat topics ----------
-topics=list(rows("chat_topics"))
-if topics:
-    with open(os.path.join(OUT,"对话主题.md"),"w",encoding="utf-8") as f:
-        f.write("---\ntags: [对话]\n---\n\n# 与「记得」的对话主题\n\n")
-        for t in sorted(topics,key=lambda x:-(x.get("lastActiveMs") or 0)):
-            f.write(f"- **{t.get('title','')}** — {t.get('messageCount',0)} 条，"
-                    f"{fdate(t.get('startedAtMs'),'%Y-%m-%d')} ~ {fdate(t.get('lastActiveMs'),'%Y-%m-%d')}\n")
+        def render(msg) -> str:
+            kind, who = CHAT_ROLE.get(msg.get("kind"), ("note", msg.get("kind") or "?"))
+            return callout(kind, f"{who} · {fdate(msg.get('createdAtEpochMs'), '%m-%d %H:%M')}",
+                           msg.get("text") or "")
 
-# ---------- dashboard ----------
-meet_index.sort(reverse=True)
-favs = [mi for mi in meet_index if mi[3]]
-with open(os.path.join(OUT, "首页.md"), "w", encoding="utf-8") as f:
-    f.write("---\ntags: [首页]\n---\n\n# 📒 极米记得 · 知识库\n\n")
-    f.write(f"> 来源备份：`{os.path.basename(SRC)}`　生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n")
-    f.write("## 概览\n\n")
-    f.write(f"- 🗂 会议纪要：**{len(meetings)}** 篇 → `会议/`\n")
-    f.write(f"- 🧠 记忆：**{len(mems)}** 条 → [[记忆]]\n")
-    f.write(f"- ✅ 待办：**{len(todos)}** 条 → [[待办]]\n")
-    f.write(f"- 🌠 愿望：**{len(wishes)}** 个 → [[愿望]]\n")
-    if choices: f.write(f"- 🔀 决策：**{len(choices)}** 条 → [[决策]]\n")
-    f.write(f"- ✨ 每日微光：**{len(cards)}** 张 → [[每日微光]]\n")
-    f.write(f"- 👤 人物：**{len(people)}** 位 → `人物/`\n")
-    f.write(f"- 🎙 逐字稿：**{len(tr_all)}** 句（按会议归档于 `逐字稿/`）\n\n")
+        lines = ["---\ntags: [对话]\n---\n", "# 与「记得」的对话\n"]
+        known = set()
+        for t in topics:
+            known.add(t.get("id"))
+            lines.append(f"## {oneline(t.get('title')) or '未命名话题'}\n")
+            lines.append(f"*{t.get('messageCount') or 0} 条 · {fdate(t.get('startedAtMs'), '%Y-%m-%d')}"
+                         f" ~ {fdate(t.get('lastActiveMs'), '%Y-%m-%d')}*\n")
+            lines += [render(msg) for msg in by_topic.get(t.get("id"), [])]
+        loose = [msg for tid, msgs in by_topic.items() if tid not in known for msg in msgs]
+        pushes = [msg for msg in loose if msg.get("kind") == "proactive"]
+        others = [msg for msg in loose if msg.get("kind") != "proactive"]
+        if others:
+            lines.append("## 其他对话\n")
+            lines += [render(msg) for msg in others]
+        if pushes:
+            lines.append(f"## 记得主动发来的消息（{len(pushes)}）\n")
+            lines += [render(msg) for msg in reversed(pushes)]
+        write(out / "对话.md", "\n".join(lines) + "\n")
+
+    # ---- dashboard
+    index.sort(reverse=True)
+    lines = ["---\ntags: [首页]\n---\n", "# 📒 极米记得 · 知识库\n",
+             f"> 来源备份：`{label}`　生成时间：{datetime.now(TZ).strftime('%Y-%m-%d %H:%M')}\n",
+             "## 概览\n",
+             f"- 🗂 会议纪要：**{len(meetings)}** 篇 → `会议/`",
+             f"- 🧠 记忆：**{len(memories)}** 条 → [[记忆]]",
+             f"- ✅ 待办：**{len(todos)}** 条 → [[待办]]",
+             f"- 🌠 愿望：**{len(wishes)}** 个 → [[愿望]]"]
+    if choices:
+        lines.append(f"- 🔀 决策：**{len(choices)}** 条 → [[决策]]")
+    if topics or messages:
+        lines.append(f"- 💬 对话：**{len(messages)}** 条 → [[对话]]")
+    lines += [f"- ✨ 每日微光：**{len(cards)}** 张 → [[每日微光]]",
+              f"- 👤 人物：**{len(people)}** 位 → `人物/`",
+              f"- 🎙 逐字稿：**{len(transcripts)}** 句（按会议归档于 `逐字稿/`）\n"]
+    favs = [row for row in index if row[3]]
     if favs:
-        f.write("## ⭐ 收藏的会议\n\n")
-        for _,fname,title,_,_ in favs: f.write(f"- [[{fname}|{title}]]\n")
-        f.write("\n")
-    f.write("## 🕒 最近会议\n\n")
-    for _,fname,title,fav,cats in meet_index[:25]:
-        tagstr=" ".join(f"#{CAT.get(c,c)}" for c in cats)
-        f.write(f"- [[{fname}|{title}]]　{tagstr}\n")
+        lines.append("## ⭐ 收藏的会议\n")
+        lines += [f"- [[{fname}|{title}]]" for _, fname, title, _, _ in favs]
+        lines.append("")
+    lines.append("## 🕒 最近会议\n")
+    for _, fname, title, _, cats in index[:25]:
+        tags = " ".join(f"#{CAT.get(c, c)}" for c in cats)
+        lines.append(f"- [[{fname}|{title}]]　{tags}".rstrip())
+    write(out / "首页.md", "\n".join(lines) + "\n")
 
-print("meetings:", len(meetings), "transcript-notes written, memories:", len(mems),
-      "todos:", len(todos), "wishes:", len(wishes), "cards:", len(cards), "people:", len(people))
+    return {"meetings": len(meetings), "transcripts": len(transcripts), "memories": len(memories),
+            "todos": len(todos), "wishes": len(wishes), "chat": len(messages),
+            "cards": len(cards), "people": len(people)}
+
+
+# --------------------------------------------------------------------------- CLI
+
+def utf8_output() -> None:
+    """Print ✓ and Chinese safely even when Windows pipes default to a legacy code page."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+def prepare_output(out: Path, force: bool) -> None:
+    if out.exists() and any(out.iterdir()):
+        if (out / MARKER).exists() or force:
+            shutil.rmtree(out)
+        else:
+            sys.exit(f"✗ {out} is not empty and was not made by this tool. "
+                     "Pick a new folder (or pass --force to replace it).")
+    out.mkdir(parents=True, exist_ok=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    global TZ
+    ap = argparse.ArgumentParser(prog="build_vault.py",
+                                 description="Build an Obsidian vault from a decrypted 极米记得 backup.")
+    ap.add_argument("backup", type=Path, help="extracted backup folder (has db/) or decrypted .zip")
+    ap.add_argument("vault", type=Path, help="output vault folder")
+    ap.add_argument("--tz", default="Asia/Shanghai", help="time zone for dates (default: Asia/Shanghai)")
+    ap.add_argument("-f", "--force", action="store_true", help="replace a non-empty output folder")
+    args = ap.parse_args(argv)
+    utf8_output()
+    TZ = load_tz(args.tz)
+
+    args.vault.resolve().parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.vault.resolve().parent) as tmp:
+        src = args.backup
+        if src.is_file() and src.suffix == ".zip":
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from memo_decrypt import safe_extract
+            safe_extract(src, Path(tmp))
+            src = Path(tmp)
+        if not (src / "db").is_dir():
+            ap.error(f"{args.backup} has no db/ folder — pass the folder memo_decrypt.py extracted")
+        if args.vault.resolve() == src.resolve() or src.resolve().is_relative_to(args.vault.resolve()):
+            ap.error("the vault folder must not contain the backup")
+        prepare_output(args.vault, args.force)
+        label = args.backup.stem if args.backup.is_file() else args.backup.resolve().name
+        counts = build(src, args.vault, label)
+
+    print(f"✓ Vault written to {args.vault}")
+    for key, label in [("meetings", "会议 notes"), ("transcripts", "逐字稿 lines"),
+                       ("memories", "记忆 memories"), ("todos", "待办 todos"), ("chat", "对话 chat"),
+                       ("cards", "卡片 cards"), ("wishes", "愿望 wishes"), ("people", "人物 people")]:
+        print(f"    {pad(label, 20)}{counts[key]:>8,}")
+    print("Open the folder in Obsidian (Open folder as vault).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

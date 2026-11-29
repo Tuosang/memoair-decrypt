@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<script>document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") || "light";</script>
+<link rel="stylesheet" href="theme.css">
+<style>
+  .canvas { width: 1280px; height: 640px; padding: 56px 64px; }
+  .glow { position: absolute; inset: auto -120px -260px auto; width: 720px; height: 520px; border-radius: 50%;
+    background: radial-gradient(closest-side, var(--crypto-bg), transparent); opacity: .9; }
+  .top { position: relative; display: flex; justify-content: space-between; align-items: flex-start; }
+  .brand { display: flex; align-items: center; gap: 12px; font: 700 18px var(--mono); color: var(--fg2); }
+  .brand .lock { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+    background: var(--crypto-bg); border: 1px solid var(--crypto-line); font-size: 18px; }
+  h1 { position: relative; margin-top: 30px; font-size: 52px; line-height: 1.08; font-weight: 800; letter-spacing: -1.4px; }
+  h1 em { font-style: normal; color: var(--crypto); }
+  .zh { position: relative; margin-top: 12px; font-size: 22px; color: var(--fg2); font-weight: 500; }
+  .flow { position: relative; display: grid; grid-template-columns: 1fr 56px 1.08fr 56px 1fr; align-items: stretch; margin-top: 40px; }
+  .stage { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; min-height: 196px; }
+  .stage h3 { font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .stage .sub { font-size: 12.5px; color: var(--fg3); }
+  .hex { font: 12.5px/1.65 var(--mono); color: var(--fg3); }
+  .hex b { color: var(--file); font-weight: 600; }
+  .s1 { border-color: var(--file-line); }
+  .s2 { border-color: var(--crypto-line); background: linear-gradient(170deg, var(--crypto-bg), var(--card) 65%); }
+  .s3 { border-color: var(--ok-line); background: linear-gradient(170deg, var(--ok-bg), var(--card) 65%); }
+  .step { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg2); }
+  .step .n { font: 700 11px var(--mono); color: var(--crypto); background: var(--crypto-bg); border: 1px solid var(--crypto-line);
+    border-radius: 6px; padding: 1px 6px; }
+  .step code { font: 600 12.5px var(--mono); color: var(--fg); }
+  .tree { font: 13px/1.75 var(--sans); color: var(--fg2); }
+  .tree span { color: var(--fg3); font-family: var(--mono); font-size: 12px; }
+  .arrow { display: grid; place-items: center; color: var(--fg3); }
+  .arrow svg { width: 30px; height: 30px; }
+  .chips { position: absolute; left: 64px; bottom: 44px; display: flex; gap: 10px; }
+  .tag { position: absolute; right: 64px; bottom: 50px; font: 13px var(--mono); color: var(--fg3); }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="glow"></div>
+  <div class="top">
+    <div class="brand"><span class="lock">🔓</span>memoair-decrypt</div>
+  </div>
+  <h1>Your 极米记得 backup,<br><em>back in your hands.</em></h1>
+  <div class="zh">把锁在 .memo 里的会议、逐字稿和记忆，变回你自己的文件。</div>
+
+  <div class="flow">
+    <div class="card stage s1">
+      <h3>🔒 Backup.memo</h3>
+      <div class="hex"><b>4d45 4d4f 4149 5231</b> 0298 4c80<br>a87c 5cf8 ee02 db12 5652 ff90<br>fe86 0f14 dcfb c487 993c b386<br>9640 0030 c826 696d 39d8 4161</div>
+      <div class="sub">MEMOAIR1 · AES-256-GCM · unreadable</div>
+    </div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+    <div class="card stage s2">
+      <h3>🔑 memo_decrypt.py</h3>
+      <div class="step"><span class="n">1</span>your password → <code>PBKDF2 ×150,000</code></div>
+      <div class="step"><span class="n">2</span><code>AES-256-GCM</code> chunk by chunk</div>
+      <div class="step"><span class="n">3</span>every file checked against <code>sha256</code></div>
+      <div class="sub">runs offline · wrong password = clean failure</div>
+    </div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+    <div class="card stage s3">
+      <h3>🗂 Memo Vault</h3>
+      <div class="tree">📒 首页.md<br>📁 会议 <span>meetings</span><br>📁 逐字稿 <span>transcripts</span><br>🧠 记忆 · ✅ 待办 · 💬 对话</div>
+      <div class="sub">plain Markdown · opens in Obsidian</div>
+    </div>
+  </div>
+
+  <div class="chips">
+    <span class="chip"><i style="background:var(--ok)"></i>100% local</span>
+    <span class="chip"><i style="background:var(--crypto)"></i>self-verifying</span>
+    <span class="chip"><i style="background:var(--file)"></i>documented format</span>
+    <span class="chip"><i style="background:var(--warn)"></i>Claude Skill</span>
+  </div>
+  <div class="tag">github.com/Tuosang/memoair-decrypt</div>
+</div>
+</body>
+</html>

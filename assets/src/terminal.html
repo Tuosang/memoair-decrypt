@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<script>document.documentElement.dataset.theme = "dark";</script>
+<link rel="stylesheet" href="theme.css">
+<style>
+  .canvas { width: 1280px; height: 500px; padding: 36px 44px;
+    background: radial-gradient(900px 500px at 15% 0%, #1f1633, transparent 70%),
+                radial-gradient(800px 500px at 100% 100%, #0f2a18, transparent 70%), #0d1117; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; height: 100%; }
+  .term { background: #0b0f14; border: 1px solid #30363d; border-radius: 12px; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.5); display: flex; flex-direction: column; }
+  .bar { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #161b22;
+    border-bottom: 1px solid #21262d; }
+  .bar i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .bar span { margin-left: 10px; font: 12.5px var(--sans); color: #8b949e; }
+  pre { margin: 0; padding: 20px 20px; font: 13.5px/1.75 var(--mono); color: #c9d1d9; white-space: pre; }
+  .p { color: #b388ff; } .c { color: #f0f6fc; font-weight: 600; }
+  .ok { color: #3fb950; } .n { color: #79c0ff; } .d { color: #6e7681; } .cur { background: #c9d1d9; color: #0b0f14; }
+  .l { display: inline-block; width: 23ch; }
+  .step { font: 700 11px var(--sans); letter-spacing: 1.2px; color: #6e7681; margin-left: auto; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="row">
+    <div class="term">
+      <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>1 · decrypt</span></div>
+<pre><span class="p">$</span> <span class="c">python3 scripts/memo_decrypt.py examples/Sample.memo</span>
+Backup password (hidden):
+<span class="ok">✓</span> Decrypted 1 chunk, 12,488 bytes → Sample
+<span class="ok">✓</span> Integrity: all 11 files match the backup's manifest (sha256)
+    <span class="l">会议 meetings</span><span class="n">5</span>
+    <span class="l">逐字稿 transcripts</span><span class="n">9</span>
+    <span class="l">记忆 memories</span><span class="n">6</span>
+    <span class="l">待办 todos</span><span class="n">5</span>
+    <span class="l">对话 chat</span><span class="n">3</span>
+    <span class="l">卡片 cards</span><span class="n">1</span>
+    <span class="l">愿望 wishes</span><span class="n">1</span>
+    <span class="l">人物 people</span><span class="n">1</span>
+
+<span class="d">Next: python3 scripts/build_vault.py "Sample" "Memo Vault"</span></pre>
+    </div>
+    <div class="term">
+      <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>2 · build the Obsidian vault</span></div>
+<pre><span class="p">$</span> <span class="c">python3 scripts/build_vault.py Sample "Memo Vault"</span>
+<span class="ok">✓</span> Vault written to Memo Vault
+    <span class="l">会议 notes</span><span class="n">5</span>
+    <span class="l">逐字稿 lines</span><span class="n">9</span>
+    <span class="l">记忆 memories</span><span class="n">6</span>
+    <span class="l">待办 todos</span><span class="n">5</span>
+    <span class="l">对话 chat</span><span class="n">3</span>
+    <span class="l">卡片 cards</span><span class="n">1</span>
+    <span class="l">愿望 wishes</span><span class="n">1</span>
+    <span class="l">人物 people</span><span class="n">1</span>
+Open the folder in Obsidian (Open folder as vault).
+<span class="p">$</span> <span class="cur"> </span></pre>
+    </div>
+  </div>
+</div>
+</body>
+</html>

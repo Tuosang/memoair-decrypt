@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<script>document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") || "light";</script>
+<link rel="stylesheet" href="theme.css">
+<style>
+  .canvas { width: 1280px; height: 700px; padding: 44px 56px; }
+  .flow { min-width: 0; }
+  h2 { font-size: 28px; font-weight: 800; letter-spacing: -.5px; }
+  h2 span { color: var(--fg3); font-weight: 500; font-size: 20px; margin-left: 10px; }
+  .label { margin: 26px 0 10px; }
+
+  /* byte layout */
+  .bytes { display: flex; height: 74px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+  .b { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+       border-right: 1px solid var(--line); padding: 0 6px; }
+  .b:last-child { border-right: 0; }
+  .b strong { font: 700 13px var(--mono); }
+  .b small { font-size: 11px; color: var(--fg3); margin-top: 3px; white-space: nowrap; }
+  .hdr { background: var(--file-bg); } .hdr strong { color: var(--file); }
+  .len { background: var(--warn-bg); } .len strong { color: var(--warn); }
+  .ct  { background: var(--crypto-bg); } .ct strong { color: var(--crypto); }
+  .tag { background: var(--ok-bg); } .tag strong { color: var(--ok); }
+  .gap { background: var(--bg2); color: var(--fg3); font: 700 18px var(--mono); }
+  .braces { display: flex; margin-top: 8px; font-size: 12px; color: var(--fg3); }
+  .braces div { border-top: 2px solid var(--line); padding-top: 6px; text-align: center; margin-right: 6px; }
+
+  /* flows */
+  .flows { display: grid; grid-template-columns: 1.1fr 1fr; gap: 20px; }
+  .flow { padding: 18px 20px; }
+  .flow h4 { font-size: 15px; margin-bottom: 14px; }
+  .flow h4 span { color: var(--fg3); font-weight: 500; font-size: 13px; margin-left: 6px; }
+  .line { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; }
+  .box { font: 600 12.5px var(--mono); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+         background: var(--bg2); white-space: nowrap; }
+  .box.k { border-color: var(--crypto-line); background: var(--crypto-bg); color: var(--crypto); }
+  .box.f { border-color: var(--file-line); background: var(--file-bg); color: var(--file); }
+  .box.o { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok); }
+  .op { color: var(--fg3); font: 700 15px var(--mono); }
+  .note { font-size: 12px; color: var(--fg3); margin-top: 12px; }
+
+  /* why it's safe */
+  .why { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .w { padding: 16px 18px; }
+  .w b { display: block; font-size: 14.5px; margin-bottom: 5px; }
+  .w p { font-size: 12.5px; color: var(--fg2); line-height: 1.5; }
+  .w p.zh { color: var(--fg3); margin-top: 3px; }
+  .foot { position: absolute; left: 56px; bottom: 26px; font-size: 12px; color: var(--fg3); }
+  .foot code { font-family: var(--mono); color: var(--fg2); }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <h2>How a <code class="mono">.memo</code> backup is encrypted<span>备份文件的加密结构</span></h2>
+
+  <div class="label">File layout · 文件布局</div>
+  <div class="bytes">
+    <div class="b hdr" style="flex:1.5"><strong>MEMOAIR1</strong><small>magic · 8 B</small></div>
+    <div class="b hdr" style="flex:.55"><strong>02</strong><small>ver · 1 B</small></div>
+    <div class="b hdr" style="flex:1.25"><strong>salt</strong><small>16 B random</small></div>
+    <div class="b hdr" style="flex:1.25"><strong>fileNonce</strong><small>12 B random</small></div>
+    <div class="b len" style="flex:.9"><strong>len</strong><small>4 B · BE</small></div>
+    <div class="b ct"  style="flex:2.2"><strong>ciphertext</strong><small>chunk 0 · 4 MiB</small></div>
+    <div class="b tag" style="flex:.8"><strong>tag</strong><small>16 B</small></div>
+    <div class="b gap" style="flex:.6">…</div>
+    <div class="b len" style="flex:1.7"><strong>len | 0x40000000</strong><small>final flag</small></div>
+    <div class="b ct"  style="flex:1.4"><strong>ciphertext</strong><small>last ≤ 4 MiB</small></div>
+    <div class="b tag" style="flex:.8"><strong>tag</strong><small>16 B</small></div>
+  </div>
+  <div class="braces">
+    <div style="flex:4.55">header · 37 bytes · 文件头</div>
+    <div style="flex:3.9">chunk 0 · 分块</div>
+    <div style="flex:.6"></div>
+    <div style="flex:3.9; margin-right:0">final chunk · 末块</div>
+  </div>
+
+  <div class="label">Key &amp; nonce · 密钥与随机数</div>
+  <div class="flows">
+    <div class="card flow">
+      <h4>🔑 Key derivation<span>密钥派生</span></h4>
+      <div class="line">
+        <span class="box">password</span><span class="op">+</span><span class="box f">salt</span>
+        <span class="op">→</span><span class="box k">PBKDF2-HMAC-SHA256 ×150,000</span>
+        <span class="op">→</span><span class="box o">256-bit key</span>
+      </div>
+      <div class="line" style="margin-top:10px">
+        <span class="box f">salt</span><span class="op" style="font-size:12.5px">is random per backup → same password, different key</span>
+      </div>
+      <div class="note">150,000 rounds make every guess slow · 密码被“拉伸”15 万次，暴力猜解极慢</div>
+    </div>
+    <div class="card flow">
+      <h4>🔐 Per-chunk encryption<span>逐块加密</span></h4>
+      <div class="line">
+        <span class="box f">fileNonce[0:8]</span><span class="op">‖</span><span class="box">chunk # · uint32 BE</span>
+        <span class="op">→</span><span class="box">12-byte nonce</span>
+      </div>
+      <div class="line" style="margin-top:10px">
+        <span class="box k">AES-256-GCM</span><span class="op" style="font-size:12.5px">(key, nonce, chunk)</span>
+        <span class="op">→</span><span class="box o">ciphertext + 16 B tag</span>
+      </div>
+      <div class="note">no AAD · 每块独立 nonce，无附加数据</div>
+    </div>
+  </div>
+
+  <div class="label">Why it's well designed · 设计亮点</div>
+  <div class="why">
+    <div class="card w"><b>❌ Wrong password fails cleanly</b>
+      <p>Chunk 0's GCM tag won't verify, so no garbage output — ever.</p><p class="zh">密码错误在第一块就校验失败，绝不输出乱码</p></div>
+    <div class="card w"><b>🔢 Chunks can't be reordered</b>
+      <p>The chunk index is baked into each nonce; swapped chunks fail.</p><p class="zh">块序号写进 nonce，调换顺序会被识破</p></div>
+    <div class="card w"><b>🏁 Truncation is detected</b>
+      <p>Only the last chunk carries the final flag; a cut file is rejected.</p><p class="zh">只有末块带结束标志，文件被截断能发现</p></div>
+  </div>
+
+  <div class="foot">Reverse-engineered from the app's native <code>BackupCryptoNative</code> · confirmed by the <code>crypto</code> block in every backup's <code>manifest.json</code></div>
+</div>
+</body>
+</html>
