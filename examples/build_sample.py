@@ -153,7 +153,9 @@ def build_zip() -> bytes:
         stamp = (2026, 11, 29, 17, 0, 0)
         entries = [("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode())]
         for path, data in entries + sorted(files.items()):
-            zf.writestr(zipfile.ZipInfo(path, stamp), data)
+            info = zipfile.ZipInfo(path, stamp)
+            info.create_system = 3  # zipfile writes 0 on Windows, 3 elsewhere; pin it
+            zf.writestr(info, data)
     return buf.getvalue()
 
 
@@ -162,7 +164,7 @@ def main() -> None:
     blob = encrypt(build_zip(), PASSWORD, salt=seed[:16], file_nonce=seed[16:28])
     target = HERE / "Sample.memo"
     target.write_bytes(blob)
-    print(f"wrote {target} ({len(blob):,} bytes) — password: {PASSWORD}")
+    print(f"wrote {target} ({len(blob):,} bytes), password: {PASSWORD}")
 
 
 if __name__ == "__main__":
